@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import authService from '../services/authService'
 import walletService from '../services/walletService'
+import { isDemoToken, clearActiveSessionCredentials } from '../utils/demoAuth'
 
 const AuthContext = createContext(null)
 
@@ -46,7 +47,18 @@ export function AuthProvider({ children }) {
     return !!token && !cached
   })
 
-  const [walletBalance, setWalletBalance]   = useState(0)
+  const [walletBalance, setWalletBalance]   = useState(() => {
+    try {
+      const cached = localStorage.getItem('user')
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        return Number(parsed?.walletBalance ?? 0)
+      }
+    } catch {
+      // ignore
+    }
+    return 0
+  })
   const refreshTimerRef                     = useRef(null)
   const navigate                            = useNavigate()
 
@@ -132,6 +144,23 @@ export function AuthProvider({ children }) {
         setWalletBalance(0)
         return
       }
+
+      // Fast-path demo session recovery across reloads
+      if (isDemoToken(token) && msUntilExpiry(token) > 0) {
+        api.defaults.headers.common['Authorization'] = `Bearer ${token}`
+        setIsLoading(false)
+        try {
+          const cached = localStorage.getItem('user')
+          if (cached) {
+            const parsed = JSON.parse(cached)
+            setWalletBalance(Number(parsed?.walletBalance ?? 0))
+          }
+        } catch {
+          // ignore
+        }
+        return
+      }
+
       // Check if token is still alive
       if (msUntilExpiry(token) <= 0) {
         try {
@@ -156,13 +185,23 @@ export function AuthProvider({ children }) {
         api.defaults.headers.common['Authorization'] = `Bearer ${token}`
         scheduleTokenRefresh(token)
       }
-      // Fetch current user profile
+      // Fetch current user profile & wallet non-blocking
       try {
-        const res = await authService.getCurrentUser()
-        const normalized = normalizeUser(res.data)
-        setUser(normalized)
-        localStorage.setItem('user', JSON.stringify(normalized))
-        await refreshWallet()
+        const [meRes] = await Promise.allSettled([
+          authService.getCurrentUser(),
+          refreshWallet(),
+        ])
+        if (meRes.status === 'fulfilled' && meRes.value?.data) {
+          const normalized = normalizeUser(meRes.value.data)
+          setUser(normalized)
+          localStorage.setItem('user', JSON.stringify(normalized))
+        } else if (!localStorage.getItem('user')) {
+          localStorage.removeItem('accessToken')
+          localStorage.removeItem('refreshToken')
+          delete api.defaults.headers.common['Authorization']
+          setUser(null)
+          setWalletBalance(0)
+        }
       } catch {
         const cached = localStorage.getItem('user')
         if (!cached) {
@@ -193,7 +232,12 @@ export function AuthProvider({ children }) {
     api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
     scheduleTokenRefresh(accessToken)
     setUser(userData)
-    await refreshWallet()
+    setWalletBalance(Number(userData.walletBalance ?? 0))
+
+    // Sync live wallet asynchronously so login never blocks on an extra roundtrip
+    if (!isDemoToken(accessToken)) {
+      refreshWallet()
+    }
     return userData
   }, [scheduleTokenRefresh, refreshWallet])
 
@@ -209,15 +253,17 @@ export function AuthProvider({ children }) {
     api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
     scheduleTokenRefresh(accessToken)
     setUser(userData)
+    setWalletBalance(Number(userData.walletBalance ?? 25000))
     return userData
   }, [scheduleTokenRefresh])
 
-  const handleLogout = useCallback(async () => {
+  const handleLogout = useCallback(() => {
     clearRefreshTimer()
-    try {
-      const refreshToken = localStorage.getItem('refreshToken')
-      if (refreshToken) await authService.logout(refreshToken)
-    } catch { /* best-effort */ }
+    clearActiveSessionCredentials()
+    const refreshToken = localStorage.getItem('refreshToken')
+    if (refreshToken && !refreshToken.startsWith('nx-refresh-')) {
+      authService.logout(refreshToken).catch(() => {})
+    }
     localStorage.removeItem('accessToken')
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('user')

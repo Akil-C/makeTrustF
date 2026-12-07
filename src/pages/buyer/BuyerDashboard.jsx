@@ -18,6 +18,7 @@ import orderService from '../../services/orderService'
 import wishlistService from '../../services/wishlistService'
 import walletService from '../../services/walletService'
 import { formatCredits, formatDate } from '../../utils/formatters'
+import { isDemoToken } from '../../utils/demoAuth'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import DemoDisclaimer from '../../components/common/DemoDisclaimer'
 
@@ -26,27 +27,30 @@ export default function BuyerDashboard() {
   const [wallet, setWallet] = useState(null)
   const [orders, setOrders] = useState([])
   const [wishlist, setWishlist] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !isDemoToken(localStorage.getItem('accessToken')))
 
   useEffect(() => {
+    const safetyTimer = setTimeout(() => setLoading(false), 2500)
     async function loadBuyerData() {
       try {
         const [wallRes, ordRes, wishRes] = await Promise.allSettled([
-          walletService.getMyWallet(),
+          walletService.getBalance(),
           orderService.getBuyerOrders({ page: 0, size: 5 }),
           wishlistService.getWishlist(),
         ])
 
-        if (wallRes.status === 'fulfilled' && wallRes.value.data) setWallet(wallRes.value.data)
-        if (ordRes.status === 'fulfilled' && ordRes.value.data?.content) setOrders(ordRes.value.data.content)
-        if (wishRes.status === 'fulfilled' && wishRes.value.data) setWishlist(wishRes.value.data)
+        if (wallRes.status === 'fulfilled' && wallRes.value?.data) setWallet(wallRes.value.data)
+        if (ordRes.status === 'fulfilled' && ordRes.value?.data?.content) setOrders(ordRes.value.data.content)
+        if (wishRes.status === 'fulfilled' && wishRes.value?.data) setWishlist(wishRes.value.data)
       } catch {
         // Fallback
       } finally {
+        clearTimeout(safetyTimer)
         setLoading(false)
       }
     }
     loadBuyerData()
+    return () => clearTimeout(safetyTimer)
   }, [])
 
   if (loading) {

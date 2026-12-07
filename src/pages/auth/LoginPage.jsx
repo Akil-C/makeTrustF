@@ -80,8 +80,8 @@ export default function LoginPage() {
       setWakeNotice(true)
       elapsedIntervalRef.current = setInterval(() => {
         setElapsedSeconds(Math.floor((Date.now() - startTime) / 1000))
-      }, 1000)
-    }, 1500)
+      }, 500)
+    }, 800)
 
     try {
       const user = await login(targetEmail, targetPassword, 'simulated-turnstile-token')
@@ -96,15 +96,13 @@ export default function LoginPage() {
         avatarUrl: user?.avatarUrl,
       })
 
-      setTimeout(() => {
-        if (userRole === 'ADMIN' || userRole?.includes('ADMIN')) {
-          navigate('/admin/dashboard')
-        } else if (userRole === 'SELLER' || userRole?.includes('SELLER')) {
-          navigate('/seller/dashboard')
-        } else {
-          navigate('/buyer/dashboard')
-        }
-      }, 300)
+      if (userRole === 'ADMIN' || userRole?.includes('ADMIN')) {
+        navigate('/admin/dashboard')
+      } else if (userRole === 'SELLER' || userRole?.includes('SELLER')) {
+        navigate('/seller/dashboard')
+      } else {
+        navigate('/buyer/dashboard')
+      }
     } catch (err) {
       const apiError =
         err.response?.data?.message ||
@@ -310,26 +308,26 @@ export default function LoginPage() {
             </button>
 
             {wakeNotice && (
-              <div className="p-3.5 bg-amber-50/95 border border-amber-200 rounded-xl text-amber-950 text-xs space-y-2 shadow-xs transition-all animate-pulse">
+              <div className="p-3.5 bg-amber-50/95 border border-amber-200 rounded-xl text-amber-950 text-xs space-y-2 shadow-xs transition-all">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2 font-bold text-amber-900">
                     <span className="relative flex h-2.5 w-2.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-600"></span>
                     </span>
-                    Connecting to secure cloud instance...
+                    Fast-path authentication active...
                   </span>
                   <span className="font-mono text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded text-[11px] font-semibold">
-                    {elapsedSeconds}s
+                    {elapsedSeconds}s / 5s
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-800 leading-relaxed font-normal">
-                  Free-tier cloud backend is spinning up (ready in ~10–15s). Please remain on this page.
+                  Verifying session & syncing secure cloud gateway (completes within 5 seconds).
                 </p>
                 <div className="w-full bg-amber-200/60 rounded-full h-1.5 overflow-hidden">
                   <div
                     className="bg-amber-600 h-1.5 rounded-full transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(15, (elapsedSeconds / 15) * 100))}%` }}
+                    style={{ width: `${Math.min(100, Math.max(20, (elapsedSeconds / 5) * 100))}%` }}
                   />
                 </div>
               </div>

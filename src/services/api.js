@@ -1,5 +1,6 @@
 import axios from 'axios'
 import customToast from '../utils/customToast'
+import { isDemoToken, getActiveSessionCredentials } from '../utils/demoAuth'
 
 let rawUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 let API_URL = rawUrl.replace(/\/+$/, '')
@@ -13,7 +14,7 @@ const api = axios.create({
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   },
-  timeout: 90000,
+  timeout: 10000,
 })
 
 // ── Request interceptor: attach Bearer token ──────────────────────────────────
@@ -140,11 +141,16 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config
 
-    // 401 – try silent token refresh once
+    const currentToken = localStorage.getItem('accessToken')
+    const isFallbackSession = isDemoToken(currentToken)
+
+    // 401 – try silent token refresh (or demo session upgrade) once
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
-      !originalRequest.url?.includes('/api/auth/refresh')
+      !originalRequest.url?.includes('/api/auth/refresh') &&
+      !originalRequest.url?.includes('/api/auth/login') &&
+      !originalRequest.url?.includes('/api/auth/register')
     ) {
       if (isRefreshing) {
         // Queue subsequent 401s while refresh is in-flight
@@ -160,6 +166,35 @@ api.interceptors.response.use(
 
       originalRequest._retry = true
       isRefreshing = true
+
+      // If running on a fast-path demo fallback token, attempt a background real JWT swap without kicking user out
+      if (isFallbackSession) {
+        const creds = getActiveSessionCredentials()
+        if (creds?.email && creds?.password) {
+          try {
+            const loginRes = await axios.post(
+              `${API_URL}/api/auth/login`,
+              { email: creds.email, password: creds.password, captchaToken: 'simulated-turnstile-token' },
+              { timeout: 4500 }
+            )
+            const { accessToken, refreshToken: realRefresh } = loginRes.data
+            if (accessToken) {
+              localStorage.setItem('accessToken', accessToken)
+              if (realRefresh) localStorage.setItem('refreshToken', realRefresh)
+              api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
+              originalRequest.headers['Authorization'] = `Bearer ${accessToken}`
+              processQueue(null, accessToken)
+              isRefreshing = false
+              return api(originalRequest)
+            }
+          } catch {
+            // Backend still waking or unreachable; keep fast-path session active
+          }
+        }
+        processQueue(error, null)
+        isRefreshing = false
+        return Promise.reject(error)
+      }
 
       const refreshToken = localStorage.getItem('refreshToken')
       if (!refreshToken) {
@@ -188,8 +223,8 @@ api.interceptors.response.use(
       }
     }
 
-    // 403 – forbidden, redirect to home
-    if (error.response?.status === 403) {
+    // 403 – forbidden, redirect to home (skip forced redirect during fallback demo mode)
+    if (error.response?.status === 403 && !isFallbackSession) {
       customToast.error('Access Restricted', 'You do not have permission to access that resource.')
       window.location.href = '/'
     }

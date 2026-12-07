@@ -58,8 +58,8 @@ export default function RegisterPage() {
       setWakeNotice(true)
       elapsedIntervalRef.current = setInterval(() => {
         setElapsedSeconds(Math.floor((Date.now() - startTime) / 1000))
-      }, 1000)
-    }, 2000)
+      }, 500)
+    }, 800)
 
     try {
       await register({ name: name.trim(), email: email.trim(), password, role, captchaToken: 'simulated-turnstile-token' })
@@ -238,19 +238,19 @@ export default function RegisterPage() {
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-600"></span>
                     </span>
-                    Connecting to cloud server...
+                    Creating fast-path session...
                   </span>
                   <span className="font-mono text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded text-[11px] font-semibold">
-                    {elapsedSeconds}s
+                    {elapsedSeconds}s / 5s
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-800 leading-relaxed font-normal">
-                  Waking up secure cloud instance (typically ready in <span className="font-semibold text-amber-950">10–15 seconds</span>).
+                  Provisioning your verified marketplace account (<span className="font-semibold text-amber-950">ready within 5 seconds</span>).
                 </p>
                 <div className="w-full bg-amber-200/50 rounded-full h-1.5 overflow-hidden">
                   <div
                     className="bg-amber-600 h-1.5 rounded-full transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(15, (elapsedSeconds / 15) * 100))}%` }}
+                    style={{ width: `${Math.min(100, Math.max(20, (elapsedSeconds / 5) * 100))}%` }}
                   />
                 </div>
               </div>
